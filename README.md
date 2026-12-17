@@ -15,7 +15,32 @@ Sin Firebase, sin cuentas, sin vincular nada. Funciona por internet (cualquier p
 - **Pedir más tiempo**: el celular bloqueado pide 15 min y el administrador aprueba o rechaza (con clave o huella).
 - **Aviso de intentos de salir** (ajustes, desinstalar, modo avión…), **sirena**, **contacto de emergencia**.
 - **Protegida**: no se puede desinstalar ni desactivar sin la clave (Device Owner).
+- **👑 Roles y claves**: creador, administrador y usuario; clave principal, secundaria y del creador (ver abajo).
 - **🔄 Actualizaciones automáticas** desde GitHub Releases (ver abajo).
+
+## 👑 Roles y claves
+
+| Rol | Qué puede |
+|---|---|
+| **Creador** | Todo. Su celular queda protegido: solo obedece órdenes firmadas con su clave. |
+| **Administrador** | Bloquea, desbloquea, pone límites, ve el tiempo en pantalla y el historial de la familia. **No puede hacerle nada al creador.** |
+| **Usuario** | Su propio perfil, su tiempo en pantalla y los ajustes rápidos. |
+
+**Claves** (Panel → *Claves*):
+
+- **Principal**: no se puede borrar. Para cambiarla se pide la **clave del creador**.
+- **Secundaria**: opcional. El administrador la pone, la cambia o la quita. Vale igual que la principal.
+- **Del creador (terciaria, secreta)**: entra como creador, cambia la principal y marca el celular como «del creador».
+
+Cualquiera de las tres abre el panel. Los cambios viajan **firmados digitalmente** a todos los celulares (no se pueden falsificar con el APK). Un celular apagado más de 12 h puede perder el cambio: usa *Reenviar claves a todos*.
+
+**Primeros pasos después de instalar la 5.4**
+
+1. Panel → Claves → *Cambiar clave del creador*: cambia la clave de fábrica por la tuya.
+2. Panel → Claves → *Cambiar clave principal* (pide la del creador): escribe tu clave de siempre para activar su firma.
+3. En el celular del creador: *Marcar este celular como del creador*.
+
+Si pierdes la clave del creador no hay recuperación: hay que generar una nueva con `tools/generar_clave.py --creador` y reinstalar.
 
 ## 📲 Instalar en cada celular (la primera vez)
 
@@ -35,27 +60,39 @@ La app consulta cada ~3 horas la **última Release** de este repositorio. Si su 
 - Sin Device Owner: llega una notificación «Actualización disponible» y Android pide confirmar con un toque.
 - **Botón manual**: *Ajustes → Buscar actualizaciones* (también en el panel de administrador).
 
-### Cómo publicar una versión nueva
+### Cómo publicar una versión nueva (automático, con GitHub Actions)
 
-1. En `app/build.gradle.kts` sube **las dos** líneas:
-   ```kotlin
-   versionCode = 9        // siempre un número MAYOR que el anterior
-   versionName = "5.4"    // debe coincidir con la etiqueta de la release (sin la v)
+**Configuración, una sola vez:**
+
+1. Convierte tu clave de firma a texto. En Windows (PowerShell):
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
    ```
-2. Compila: `gradle assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
-3. En GitHub: **Releases → Draft a new release**.
-   - *Tag*: `v5.4` (crear tag nuevo) · *Title*: `Candado Familiar 5.4`
-   - En la descripción escribe las novedades (se muestran en el cuadro de actualización).
-   - Arrastra el `.apk` en **Attach binaries** (cualquier nombre, por ejemplo `Candado_Familiar.apk`).
-   - **Publish release** (no marques *pre-release*, ni lo dejes en borrador).
-4. Listo: en unas horas todos los celulares se actualizan (o toca *Buscar actualizaciones*).
+2. En GitHub: *Settings → Secrets and variables → Actions → New repository secret*.
+   Nombre: `DEBUG_KEYSTORE_B64` · Valor: pega lo copiado.
+
+**Cada versión nueva:**
+
+```bash
+git tag v5.4
+git push origin v5.4
+```
+
+(o desde GitHub: *Releases → Draft a new release → crear tag `v5.4` → Publish*).
+
+GitHub compila, firma con tu clave y publica la release con el APK adjunto (pestaña *Actions* para ver el progreso, ~5 min). Los celulares la detectan en unas horas o al tocar *Buscar actualizaciones*.
+`versionName` sale de la etiqueta y `versionCode` sube solo; no tienes que editar nada.
+
+> Publica siempre desde GitHub Actions. Un APK compilado en tu PC tiene `versionCode 8` y no podría reemplazar a uno publicado por Actions.
+
+**Manual (sin Actions):** sube `versionCode` y `versionName` en `app/build.gradle.kts`, ejecuta `gradle assembleDebug` y adjunta el APK a una release a mano.
 
 ### ⚠️ Reglas para que la actualización funcione
 
-- **Misma firma**: Android solo actualiza si el APK nuevo está firmado con la **misma clave** que el instalado. Compila siempre en la **misma PC** y haz copia de seguridad de `~/.android/debug.keystore` (Windows: `C:\Users\TU_USUARIO\.android\debug.keystore`). Si la pierdes, habría que desinstalar y reinstalar cada celular.
-- **versionCode siempre mayor** que el anterior, y `versionName` igual a la etiqueta.
+- **Misma firma**: Android solo actualiza si el APK nuevo está firmado con la **misma clave** que el instalado. Usa siempre la misma clave (el secret de Actions o la de tu PC) y haz copia de seguridad de `~/.android/debug.keystore` (Windows: `C:\Users\TU_USUARIO\.android\debug.keystore`). Si la pierdes, habría que desinstalar y reinstalar cada celular.
+- **versionCode siempre mayor** que el anterior (con Actions es automático).
 - **Un solo `.apk`** por release.
-- La clave de la familia (`Cfg` en `Store.kt`) debe ser la misma en todas las versiones.
+- El `SECRET` (`Cfg` en `Store.kt`) debe ser el mismo en todas las versiones; las claves se cambian desde la app.
 
 ## 🔐 Seguridad del repositorio (importante)
 
@@ -81,15 +118,12 @@ El APK queda en `app/build/outputs/apk/debug/app-debug.apk`.
 ## 🔑 Cambiar la clave
 
 ```bash
-python3 tools/generar_clave.py NUEVA_CLAVE
+python3 tools/generar_clave.py NUEVA_CLAVE          # principal
+python3 tools/generar_clave.py --creador OTRA_CLAVE   # creador
 ```
 
-Pega las 3 líneas en `Store.kt` (`object Cfg`) y recompila. Todos los celulares deben llevar el mismo APK.
+(También se cambian desde la app, sin recompilar.) Pega las líneas en `Store.kt` (`object Cfg`) y recompila. Todos los celulares deben llevar el mismo APK.
 
 ## 📚 Más información
 
 Funciones, permisos y notas de cada versión en [`LEEME.md`](LEEME.md).
-
-# Creada por:
-
-zDropp y mucho claude
